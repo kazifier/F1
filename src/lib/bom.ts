@@ -527,14 +527,19 @@ export function buildEquipmentBom(eq: Equipment, rates: RateBook): BomItem[] {
           const ring = /ring|grid/i.test(kind);
           const dia = n(row, "ia_dia") || shellId || 1000;
           const len = ring ? Math.PI * dia : n(row, "ia_len") || 400;
-          const sec = attachmentSection(s(row, "ia_section") || "50×6 flat");
+          // a ring carried over from 1.9 may have a thickness with no matching
+          // section — leave it out of the BOM until one is picked, rather than
+          // assuming a bar size for it
+          const secSpec = s(row, "ia_section");
+          if (!secSpec) break;
+          const sec = attachmentSection(secSpec);
           const mat = s(row, "ia_mat") || internalLayerMaterial(eq);
           const sides = /both/i.test(s(row, "ia_weld")) ? 2 : 1;
           const weldLength = (ring ? 2 * Math.PI * mmToM(dia) : 2 * mmToM(len)) * sides * q;
           push({
             partKey: "internalAttach", partLabel: kind, itemCode,
             category: "Plate",
-            description: `${kind} ${s(row, "ia_section") || "50×6 flat"}${
+            description: `${kind} ${secSpec}${
               ring ? ` on Ø${Math.round(dia)}` : ` × ${Math.round(len)} lg`
             } (${q} no) — ${mat}`,
             material: mat, qty: q, unit: "no",
@@ -575,24 +580,9 @@ export function buildEquipmentBom(eq: Equipment, rates: RateBook): BomItem[] {
           const dia = n(row, "bf_dia") || n(eq.parts.shell?.[0], "sh_id");
           if (!thk || !dia) break;
           const bmat = s(row, "bf_mat") || internalLayerMaterial(eq);
-          if (/support ring/i.test(kind)) {
-            // Support rings live in 1.15 Internal Attachments now. A row saved
-            // before that move is still priced — as a flat-bar ring on the shell
-            // ID in the final internal layer, not as a solid disc.
-            const width = 50;
-            const len = Math.PI * dia;
-            const weld = 2 * Math.PI * mmToM(dia) * 2 * q;
-            push({
-              partKey: "baffle", partLabel: "Support ring", itemCode,
-              category: "Plate",
-              description: `Support ring ${width}×${thk} flat on Ø${Math.round(dia)} (${q} no) — ${bmat}`,
-              material: bmat, qty: q, unit: "no",
-              weight: plateMass(mmToM(width) * mmToM(len), thk, bmat) * q,
-              thickness: thk, plateArea: mmToM(width) * mmToM(len) * q,
-              weldLength: weld, hours: q * 0.45 + 0.06 * weld, rate: 0,
-            });
-            break;
-          }
+          // a support ring is not a baffle — the store moves any such row into
+          // 1.15 Internal Attachments on load, so it is never priced from here
+          if (/support ring/i.test(kind)) break;
           const area = (Math.PI / 4) * Math.pow(mmToM(dia), 2) * 0.85;
           push({
             partKey: "baffle", partLabel: kind === "Tray" ? "Tray assembly" : "Baffles / trays", itemCode,

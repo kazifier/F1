@@ -83,6 +83,40 @@ function starterParts(): Record<string, PartRow[]> {
   return parts;
 }
 
+/** flat-bar / angle sections offered on an internal attachment row */
+const ATTACH_SECTIONS = ["50×6 flat", "60×8 flat", "65×10 flat", "50×50×6 angle", "65×65×8 angle", "75×75×8 angle"];
+
+/**
+ * v11: support rings moved from 1.9 Baffles / Trays to 1.15 Internal Attachments.
+ * The old row carried a diameter, thickness, material and quantity only, so it
+ * becomes an attachment row the estimator can size and weld there; nothing is
+ * assumed about the bar section beyond a thickness that matches an offered one.
+ */
+export function moveSupportRings(eq: Equipment): Equipment {
+  const baffle = eq.parts?.baffle ?? [];
+  const legacy = baffle.filter((r) => /support ring/i.test(String(r.bf_kind ?? "")));
+  if (!legacy.length) return eq;
+  const kept = baffle.filter((r) => !legacy.includes(r));
+  const ia = [...(eq.parts.internalAttach ?? [])];
+  for (const r of legacy) {
+    const thk = String(r.bf_thk ?? "").trim();
+    const section = thk
+      ? ATTACH_SECTIONS.find((o) => o.replace(/×/g, "x").split(" ")[0].split("x").pop() === thk) ?? ""
+      : "";
+    ia.push({
+      ia_kind: "Tray support ring",
+      ia_dia: String(r.bf_dia ?? ""),
+      ia_section: section,
+      ia_len: "",
+      // a blank quantity on a baffle row meant one ring
+      ia_qty: Number(String(r.bf_qty ?? "").trim()) > 0 ? String(r.bf_qty).trim() : "1",
+      ia_mat: String(r.bf_mat ?? ""),
+      ia_weld: "Continuous both sides",
+    });
+  }
+  return { ...eq, parts: { ...eq.parts, baffle: kept, internalAttach: ia } };
+}
+
 function setRow(eq: Equipment, partKey: string, index: number, field: string, value: string): Equipment {
   const rows = eq.parts[partKey] ? [...eq.parts[partKey]] : [];
   while (rows.length <= index) rows.push(defaultRow(partKey));
@@ -494,9 +528,11 @@ export const useStore = create<AppState>()(
     }),
     {
       name: "vessel-estimator-v1",
-      version: 10,
+      version: 11,
       migrate: (persisted: unknown, version: number) => {
         const s = persisted as { equipment?: Equipment[] } & Record<string, unknown>;
+        // v11: support rings live in 1.15 Internal Attachments only
+        if (version < 11 && Array.isArray(s.equipment)) s.equipment = s.equipment.map(moveSupportRings);
         // v7: proposal preparation settings
         if (version < 7) {
           const st = s as { proposal?: ProposalSettings };

@@ -78,7 +78,7 @@ const bucketOf = (it: BomItem): ColumnComponent | null => {
     case "rungs":
       return "Internal rungs";
     case "baffle":
-      return desc.startsWith("tray") || desc.startsWith("support ring") ? "Tray Assembly" : "Baffles";
+      return desc.startsWith("tray") ? "Tray Assembly" : "Baffles";
     case "demister":
       return "Demisters";
     case "coalescer":
@@ -131,7 +131,7 @@ const partRowsOf = (eq: Equipment, component: ColumnComponent): PartRow[] => {
       return rows("rungs");
     case "Tray Assembly":
       return [
-        ...rows("baffle").filter((r) => !r.bf_kind || r.bf_kind === "Tray" || r.bf_kind === "Support ring"),
+        ...rows("baffle").filter((r) => !r.bf_kind || r.bf_kind === "Tray"),
         ...rows("internalAttach").filter((r) => String(r.ia_kind ?? "").startsWith("Tray")),
       ];
     case "Baffles":
