@@ -87,6 +87,10 @@ const bucketOf = (it: BomItem): ColumnComponent | null => {
       return "Vortex Breaker";
     case "boot":
       return "Boot Shell";
+    case "internalAttach":
+      return desc.startsWith("tray") ? "Tray Assembly" : "Internal Support";
+    case "externalCleat":
+      return /fireproof|refractory/i.test(desc) ? "Fireproofing" : "External Support";
     default:
       return null;
   }
@@ -117,7 +121,7 @@ const partRowsOf = (eq: Equipment, component: ColumnComponent): PartRow[] => {
     case "External Support": {
       const sup = rows("support");
       const flanged = sup.filter((r) => yes(r, "su_saddle") || yes(r, "su_leg"));
-      return flanged.length ? flanged : sup;
+      return [...(flanged.length ? flanged : sup), ...rows("externalCleat")];
     }
     case "Ladders":
       return rows("ladder");
@@ -126,7 +130,10 @@ const partRowsOf = (eq: Equipment, component: ColumnComponent): PartRow[] => {
     case "Internal rungs":
       return rows("rungs");
     case "Tray Assembly":
-      return rows("baffle").filter((r) => !r.bf_kind || r.bf_kind === "Tray");
+      return [
+        ...rows("baffle").filter((r) => !r.bf_kind || r.bf_kind === "Tray"),
+        ...rows("internalAttach").filter((r) => String(r.ia_kind ?? "").startsWith("Tray")),
+      ];
     case "Baffles":
       return rows("baffle").filter((r) => r.bf_kind && r.bf_kind !== "Tray");
     case "Demisters":
@@ -137,6 +144,8 @@ const partRowsOf = (eq: Equipment, component: ColumnComponent): PartRow[] => {
       return rows("vortex");
     case "Boot Shell":
       return rows("boot");
+    case "Internal Support":
+      return rows("internalAttach").filter((r) => !String(r.ia_kind ?? "").startsWith("Tray"));
     default:
       return [];
   }

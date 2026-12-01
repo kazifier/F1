@@ -66,6 +66,8 @@ export interface BomItem {
   surfaceArea?: number; // m2
   /** net cut length for pipe / tube bought in stock lengths, m */
   netLength?: number;
+  /** shop hours for cutting, fit-up and handling, on top of the weld hours */
+  hours?: number;
   rate: number;
   amount: number;
 }
@@ -116,6 +118,46 @@ export function pipeMass(od: number, wall: number, lenMm: number, material: stri
 
 export function flangeCountMass(nps: string, rating: string) {
   return flangeMass(nps, rating);
+}
+
+/**
+ * Material of the final internal layer of the shell / head: the cladding where
+ * the vessel is clad, otherwise the base plate. Internal attachments welded to
+ * the pressure boundary are made in this material, so the weld is in kind.
+ */
+export function internalLayerMaterial(eq: Equipment): string {
+  const shell = eq.parts.shell?.[0];
+  const head = eq.parts.head?.[0];
+  const clad = (row: PartRow | undefined, p: string) =>
+    s(row, `${p}_cladd`) === "Yes" && n(row, `${p}_cladThk`) > 0 ? s(row, `${p}_cladMat`) : "";
+  return (
+    clad(shell, "sh") ||
+    clad(head, "hd") ||
+    s(shell, "sh_mat") ||
+    s(head, "hd_mat") ||
+    "SA-516 Gr.70"
+  );
+}
+
+/** cut-plate / rolled-section / stud geometry of an attachment, mm² and flat width */
+export function attachmentSection(spec: string): { area: number; width: number; thk: number; round: boolean } {
+  const text = spec.replace(/×/g, "x");
+  const stud = /Ø\s*([\d.]+)/.exec(text);
+  if (stud) {
+    const d = parseFloat(stud[1]) || 10;
+    return { area: (Math.PI / 4) * d * d, width: d, thk: d, round: true };
+  }
+  const angle = /L?\s*([\d.]+)\s*x\s*([\d.]+)\s*x\s*([\d.]+)/i.exec(text);
+  if (angle) {
+    const a = parseFloat(angle[1]), b = parseFloat(angle[2]), th = parseFloat(angle[3]);
+    return { area: (a + b - th) * th, width: a + b - th, thk: th, round: false };
+  }
+  const flat = /([\d.]+)\s*x\s*([\d.]+)/.exec(text);
+  if (flat) {
+    const w = parseFloat(flat[1]), th = parseFloat(flat[2]);
+    return { area: w * th, width: w, thk: th, round: false };
+  }
+  return { area: 300, width: 50, thk: 6, round: false };
 }
 
 /** mass of one stud (kg) from Ø and length */
@@ -466,11 +508,64 @@ export function buildEquipmentBom(eq: Equipment, rates: RateBook): BomItem[] {
         case "rungs": {
           const dia = n(row, "rn_dia"), len = n(row, "rn_len"), q = n(row, "rn_qty");
           if (!dia || !len) break;
-          const w = (Math.PI / 4) * Math.pow(mmToM(dia), 2) * mmToM(len) * 7850 * (q || 1);
+          const mat = s(row, "rn_mat") || internalLayerMaterial(eq);
+          const w = (Math.PI / 4) * Math.pow(mmToM(dia), 2) * mmToM(len) * materialByName(mat).density * (q || 1);
           push({
             partKey: "rungs", partLabel: "Internal rungs", itemCode,
             category: "Structure", description: `Rung Ø${dia} × ${len} (${q} nos)`,
-            material: s(row, "rn_mat") || "SA-240 Gr.304", qty: q || 1, unit: "no", weight: w, rate: 0,
+            material: mat, qty: q || 1, unit: "no", weight: w, rate: 0,
+          });
+          break;
+        }
+        case "internalAttach": {
+          // tray support rings, tray beams, distributor rings, demister grids —
+          // all welded to the pressure boundary, in the final internal layer
+          const kind = s(row, "ia_kind") || "Tray support ring";
+          const q = n(row, "ia_qty");
+          if (q <= 0) break;
+          const shellId = n(eq.parts.shell?.[0], "sh_id");
+          const ring = /ring|grid/i.test(kind);
+          const dia = n(row, "ia_dia") || shellId || 1000;
+          const len = ring ? Math.PI * dia : n(row, "ia_len") || 400;
+          const sec = attachmentSection(s(row, "ia_section") || "50×6 flat");
+          const mat = s(row, "ia_mat") || internalLayerMaterial(eq);
+          const sides = /both/i.test(s(row, "ia_weld")) ? 2 : 1;
+          const weldLength = (ring ? 2 * Math.PI * mmToM(dia) : 2 * mmToM(len)) * sides * q;
+          push({
+            partKey: "internalAttach", partLabel: kind, itemCode,
+            category: "Plate",
+            description: `${kind} ${s(row, "ia_section") || "50×6 flat"}${
+              ring ? ` on Ø${Math.round(dia)}` : ` × ${Math.round(len)} lg`
+            } (${q} no) — ${mat}`,
+            material: mat, qty: q, unit: "no",
+            weight: plateMass(mmToM(sec.width) * mmToM(len), sec.thk, mat) * q,
+            thickness: sec.thk, plateArea: mmToM(sec.width) * mmToM(len) * q,
+            weldLength, hours: q * (ring ? 0.45 : 0.3) + 0.06 * weldLength, rate: 0,
+          });
+          break;
+        }
+        case "externalCleat": {
+          // insulation / refractory / fireproofing / platform / pipe-support
+          // cleats and earthing lugs, welded to the outside of the shell
+          const kind = s(row, "ec_kind") || "Insulation cleat";
+          const q = n(row, "ec_qty");
+          if (q <= 0) break;
+          const sec = attachmentSection(s(row, "ec_size") || "50×6 flat");
+          const len = n(row, "ec_len") || (sec.round ? 100 : 80);
+          const mat = s(row, "ec_mat") || s(eq.parts.shell?.[0], "sh_mat") || "SA-516 Gr.70";
+          const sides = /both/i.test(s(row, "ec_weld")) ? 2 : 1;
+          const weldLength = (sec.round ? Math.PI * mmToM(sec.thk) : 2 * mmToM(len + sec.width)) * sides * q;
+          const pitch = n(row, "ec_pitch");
+          push({
+            partKey: "externalCleat", partLabel: kind, itemCode,
+            category: "Structure",
+            description: `${kind} ${s(row, "ec_size") || "50×6 flat"} × ${Math.round(len)} lg${
+              pitch > 0 ? ` @ ${pitch} c/c` : ""
+            } (${q} no) — ${mat}`,
+            material: mat, qty: q, unit: "no",
+            weight: plateMass(mmToM(sec.width) * mmToM(len), sec.thk, mat) * q,
+            thickness: sec.thk, plateArea: mmToM(sec.width) * mmToM(len) * q,
+            weldLength, hours: q * 0.25 + 0.05 * weldLength, rate: 0,
           });
           break;
         }
@@ -480,11 +575,12 @@ export function buildEquipmentBom(eq: Equipment, rates: RateBook): BomItem[] {
           const dia = n(row, "bf_dia") || n(eq.parts.shell?.[0], "sh_id");
           if (!thk || !dia) break;
           const area = (Math.PI / 4) * Math.pow(mmToM(dia), 2) * 0.85;
+          const bmat = s(row, "bf_mat") || internalLayerMaterial(eq);
           push({
             partKey: "baffle", partLabel: kind === "Tray" ? "Tray assembly" : "Baffles / trays", itemCode,
             category: "Plate", description: `${kind} Ø${dia} × ${thk} (${q} nos)`,
-            material: s(row, "bf_mat") || "SA-240 Gr.304", qty: q, unit: "no",
-            weight: plateMass(area, thk, s(row, "bf_mat") || "SA-240 Gr.304") * q,
+            material: bmat, qty: q, unit: "no",
+            weight: plateMass(area, thk, bmat) * q,
             thickness: thk, plateArea: area * q, rate: 0,
           });
           break;
@@ -497,7 +593,7 @@ export function buildEquipmentBom(eq: Equipment, rates: RateBook): BomItem[] {
           push({
             partKey: "demister", partLabel: "Demister", itemCode,
             category: "Structure", description: `Demister pad Ø${dia} × ${thk} mesh`,
-            material: s(row, "dm_mat") || "SA-240 Gr.304", qty: 1, unit: "no",
+            material: s(row, "dm_mat") || internalLayerMaterial(eq), qty: 1, unit: "no",
             weight: area * mmToM(thk) * 190, rate: 0,
           });
           break;
@@ -510,7 +606,7 @@ export function buildEquipmentBom(eq: Equipment, rates: RateBook): BomItem[] {
           push({
             partKey: "coalescer", partLabel: "Coalescer", itemCode,
             category: "Structure", description: `Coalescer pack Ø${dia} × ${thk}`,
-            material: "SA-240 Gr.304", qty: 1, unit: "no", weight: area * mmToM(thk) * 210, rate: 0,
+            material: internalLayerMaterial(eq), qty: 1, unit: "no", weight: area * mmToM(thk) * 210, rate: 0,
           });
           break;
         }
@@ -521,8 +617,8 @@ export function buildEquipmentBom(eq: Equipment, rates: RateBook): BomItem[] {
           push({
             partKey: "vortex", partLabel: "Vortex breaker", itemCode,
             category: "Plate", description: `Vortex breaker Ø${dia} × ${thk} thk × ${h} ht`,
-            material: "SA-240 Gr.304", qty: 1, unit: "no",
-            weight: plateMass((Math.PI / 4) * Math.pow(mmToM(dia + 2 * h), 2), thk, "SA-240 Gr.304"),
+            material: internalLayerMaterial(eq), qty: 1, unit: "no",
+            weight: plateMass((Math.PI / 4) * Math.pow(mmToM(dia + 2 * h), 2), thk, internalLayerMaterial(eq)),
             thickness: thk, plateArea: (Math.PI / 4) * Math.pow(mmToM(dia + 2 * h), 2), rate: 0,
           });
           break;

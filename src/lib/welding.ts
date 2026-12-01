@@ -208,6 +208,22 @@ export function weldFamily(part: string, itemCode = ""): Family {
       note: "fillet, no groove preparation",
     };
   }
+  if (/cleat|anchor|fireproof|refractory|insulation|earthing|stud\s(?!bolt)/.test(p)) {
+    return {
+      weldType: "External cleat / anchor (fillet)",
+      codeRef: "ASME UW-18 · AWS D1.1",
+      groove: false,
+      note: "continuous or intermittent fillet at the outside of the shell",
+    };
+  }
+  if (/tray support|support ring|support beam|support grid|distributor|vortex breaker|ladder clip|internal attach/.test(p)) {
+    return {
+      weldType: "Internal attachment (fillet)",
+      codeRef: "ASME UW-18",
+      groove: false,
+      note: "fillet welded to the internal surface in the cladding material",
+    };
+  }
   if (/support|saddle|skirt|leg|lug|ring|structure|stiffener/.test(p)) {
     return {
       weldType: "Structural attachment (fillet)",
