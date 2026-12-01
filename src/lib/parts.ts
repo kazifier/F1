@@ -278,7 +278,7 @@ export const PART_DEFS: PartDef[] = [
     defaultRows: 1,
     maxRows: 4,
     fields: [
-      f("bf_kind", "1.9.0", "Item", "select", { options: ["Tray", "Baffle", "Distributor", "Support ring"], width: 96 }),
+      f("bf_kind", "1.9.0", "Item", "select", { options: ["Tray", "Baffle", "Distributor"], width: 96 }),
       f("bf_dia", "1.9.0.1", "Dia", "number", { unit: "mm" }),
       f("bf_thk", "1.9.1", "Baffle/Tray Thk", "number", { unit: "mm" }),
       matField("bf_mat", "1.9.2", "Material", "plate", 120),
