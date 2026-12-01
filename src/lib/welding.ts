@@ -101,6 +101,8 @@ export interface WeldLayer {
 export interface WeldRow {
   key: string;
   equipmentId: string;
+  /** item code of the BOM line this weld belongs to (blank for per-end tube welds) */
+  itemCode: string;
   tag: string;
   equipment: string;
   part: string;
@@ -350,6 +352,7 @@ export function weldSchedule(eq: Equipment, items: BomItem[], rates: RateBook): 
     rows.push({
       key: `${eq.id}-${it.partKey}-${it.itemCode}`,
       equipmentId: eq.id,
+      itemCode: it.itemCode,
       tag: eq.tag,
       equipment: eq.name,
       part: it.partLabel,
@@ -384,6 +387,7 @@ export function weldSchedule(eq: Equipment, items: BomItem[], rates: RateBook): 
       rows.push({
         key: `${eq.id}-tube-weld`,
         equipmentId: eq.id,
+        itemCode: "",
         tag: eq.tag,
         equipment: eq.name,
         part: "Tubes",

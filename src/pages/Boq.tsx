@@ -146,6 +146,8 @@ export default function BoqPage() {
                   Unit: l.unit,
                   Dimensions: l.spec ?? "",
                   "Weight (kg)": l.weight.toFixed(1),
+                  "Weld (m)": +(l.weldLength ?? 0).toFixed(2),
+                  Mhr: +(l.manhours ?? 0).toFixed(1),
                   "Net weight (kg)": (l.weight - (l.wastageKg ?? 0)).toFixed(1),
                   "Wastage (kg)": (l.wastageKg ?? 0).toFixed(1),
                   "Wastage %": l.wastagePct ? Math.round(l.wastagePct * 100) : "",
@@ -322,6 +324,7 @@ export default function BoqPage() {
               <tr>
                 <th>Cat.</th><th>Description</th><th>Material</th><th className="num">Thk</th>
                 <th className="num">Qty</th><th className="num">Spare</th><th>Unit</th><th className="num">Weight (kg)</th>
+                <th className="num">Weld (m)</th><th className="num">Mhr</th>
                 <th className="num">Rate</th><th className="num">Ex-works</th>
                 <th>Origin</th><th>Mode / packing</th>
                 <th className="num">Import / export freight</th><th className="num">Duty imp / exp</th><th className="num">Insur.</th>
@@ -339,6 +342,8 @@ export default function BoqPage() {
                   <td className="num">{l.qtySpare ? fmt(l.qtySpare, 1) : "-"}</td>
                   <td className="small">{l.unit}</td>
                   <td className="num">{fmt(l.weight, 1)}</td>
+                  <td className="num">{l.weldLength ? fmt(l.weldLength, 1) : "-"}</td>
+                  <td className="num">{l.manhours ? fmt(l.manhours, 1) : "-"}</td>
                   <td className="num">{fmt(l.rate * cur.perBhd, cur.decimals)}</td>
                   <td className="num">{fmt(l.amount * cur.perBhd, cur.decimals)}</td>
                   <td>
@@ -383,6 +388,8 @@ export default function BoqPage() {
               <tr>
                 <td colSpan={7}>Total</td>
                 <td className="num">{fmtInt(boq.totals.weight)}</td>
+                <td className="num">{fmtInt(boq.totals.weldLength)}</td>
+                <td className="num">{fmtInt(boq.totals.manhours)}</td>
                 <td />
                 <td className="num">{fmt(boq.totals.amount * cur.perBhd, cur.decimals)}</td>
                 <td colSpan={2} />

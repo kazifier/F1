@@ -538,7 +538,8 @@ export function buildEquipmentBom(eq: Equipment, rates: RateBook): BomItem[] {
           const weldLength = (ring ? 2 * Math.PI * mmToM(dia) : 2 * mmToM(len)) * sides * q;
           push({
             partKey: "internalAttach", partLabel: kind, itemCode,
-            category: "Plate",
+            // flat bar / angle is bought as bar, not as a nested plate
+            category: "Structure",
             description: `${kind} ${secSpec}${
               ring ? ` on Ø${Math.round(dia)}` : ` × ${Math.round(len)} lg`
             } (${q} no) — ${mat}`,
@@ -742,6 +743,8 @@ export interface BoqLine {
   weight: number; // aggregated weight (kg)
   plateArea: number; // m2
   weldLength: number;
+  /** welding manhours for the plant on this line (weld metal + fit-up + gouge) */
+  manhours: number;
   equipmentTags: string[];
   rate: number;
   amount: number;
@@ -785,7 +788,7 @@ export interface BoqResult {
   lines: BoqLine[];
   byCategory: { category: ItemCategory; weight: number; amount: number; lines: number }[];
   byMaterial: { material: string; weight: number; amount: number }[];
-  totals: { weight: number; amount: number; plates: number; plateWeight: number };
+  totals: { weight: number; amount: number; plates: number; plateWeight: number; weldLength: number; manhours: number };
   wastage: WastageResult;
   suggestions: { title: string; detail: string; saving: number }[];
 }
@@ -794,7 +797,21 @@ const plateAreaM2 = (rates: RateBook) => (rates.plateWidth * rates.plateLength) 
 
 export function buildBoq(equipment: Equipment[], items: BomItem[], rates: RateBook): BoqResult {
   const map = new Map<string, BoqLine>();
+  // welding metres and manhours per line, taken from the weld schedule so the
+  // BOQ agrees with the Welding & manhours page line for line
+  const weldByItem = new Map<string, { metres: number; hours: number }>();
+  for (const eq of equipment) {
+    const sum = weldSummary(eq, buildEquipmentBom(eq, rates), rates);
+    for (const r of sum.rows) {
+      if (!r.itemCode) continue;
+      const k = `${eq.tag}|${r.itemCode}`;
+      const cur = weldByItem.get(k) ?? { metres: 0, hours: 0 };
+      weldByItem.set(k, { metres: cur.metres + r.metres * eq.qty, hours: cur.hours + r.hours * eq.qty });
+    }
+  }
+  const weldOf = (it: BomItem) => weldByItem.get(`${it.equipmentTag}|${it.itemCode}`) ?? { metres: 0, hours: 0 };
   for (const it of items) {
+    const weld = weldOf(it);
     const thkKey = it.thickness ? Math.round(it.thickness) : 0;
     const key = `${it.category}|${it.material}|${thkKey}|${it.partLabel}|${it.spec ?? ""}`;
     const existing = map.get(key);
@@ -803,7 +820,8 @@ export function buildBoq(equipment: Equipment[], items: BomItem[], rates: RateBo
       existing.qtySpare += it.qtySpare ?? 0;
       existing.weight += it.weight;
       existing.plateArea += it.plateArea ?? 0;
-      existing.weldLength += it.weldLength ?? 0;
+      existing.weldLength += weld.metres;
+      existing.manhours += weld.hours;
       existing.netLength += it.netLength ?? 0;
       existing.amount += it.amount;
       if (!existing.equipmentTags.includes(it.equipmentTag)) existing.equipmentTags.push(it.equipmentTag);
@@ -820,7 +838,8 @@ export function buildBoq(equipment: Equipment[], items: BomItem[], rates: RateBo
         spec: it.spec,
         weight: it.weight,
         plateArea: it.plateArea ?? 0,
-        weldLength: it.weldLength ?? 0,
+        weldLength: weld.metres,
+        manhours: weld.hours,
         netLength: it.netLength ?? 0,
         equipmentTags: [it.equipmentTag],
         rate: it.rate,
@@ -961,6 +980,8 @@ export function buildBoq(equipment: Equipment[], items: BomItem[], rates: RateBo
       amount: lines.reduce((a, l) => a + l.amount, 0),
       plates: totalPlates,
       plateWeight: totalPlateWeight,
+      weldLength: lines.reduce((a, l) => a + l.weldLength, 0),
+      manhours: lines.reduce((a, l) => a + l.manhours, 0),
     },
     wastage,
     suggestions,
