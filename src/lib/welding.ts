@@ -355,7 +355,7 @@ export function weldSchedule(eq: Equipment, items: BomItem[], rates: RateBook): 
       itemCode: it.itemCode,
       tag: eq.tag,
       equipment: eq.name,
-      part: it.partLabel,
+      part: it.spec ? `${it.partLabel} — ${it.spec}` : it.partLabel,
       weldType: fam.weldType,
       codeRef: fam.codeRef,
       thickness: t,

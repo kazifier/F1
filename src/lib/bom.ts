@@ -544,6 +544,7 @@ export function buildEquipmentBom(eq: Equipment, rates: RateBook): BomItem[] {
               ring ? ` on Ø${Math.round(dia)}` : ` × ${Math.round(len)} lg`
             } (${q} no) — ${mat}`,
             material: mat, qty: q, unit: "no",
+            spec: `${secSpec}${ring ? ` on Ø${Math.round(dia)}` : ` × ${Math.round(len)} lg`}`,
             weight: plateMass(mmToM(sec.width) * mmToM(len), sec.thk, mat) * q,
             thickness: sec.thk, plateArea: mmToM(sec.width) * mmToM(len) * q,
             weldLength, hours: q * (ring ? 0.45 : 0.3) + 0.06 * weldLength, rate: 0,
@@ -569,6 +570,7 @@ export function buildEquipmentBom(eq: Equipment, rates: RateBook): BomItem[] {
               pitch > 0 ? ` @ ${pitch} c/c` : ""
             } (${q} no) — ${mat}`,
             material: mat, qty: q, unit: "no",
+            spec: `${s(row, "ec_size") || "50×6 flat"} × ${Math.round(len)} lg`,
             weight: plateMass(mmToM(sec.width) * mmToM(len), sec.thk, mat) * q,
             thickness: sec.thk, plateArea: mmToM(sec.width) * mmToM(len) * q,
             weldLength, hours: q * 0.25 + 0.05 * weldLength, rate: 0,
