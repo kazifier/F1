@@ -322,7 +322,7 @@ export default function BoqPage() {
           <table className="data">
             <thead>
               <tr>
-                <th>Cat.</th><th>Description</th><th>Material</th><th className="num">Thk</th>
+                <th>Cat.</th><th>Description</th><th>Spec / size</th><th>Material</th><th className="num">Thk</th>
                 <th className="num">Qty</th><th className="num">Spare</th><th>Unit</th><th className="num">Weight (kg)</th>
                 <th className="num">Weld (m)</th><th className="num">Mhr</th>
                 <th className="num">Rate</th><th className="num">Ex-works</th>
@@ -336,6 +336,7 @@ export default function BoqPage() {
                 <tr key={l.key}>
                   <td><span className="pill">{l.category}</span></td>
                   <td>{l.description}</td>
+                  <td className="small">{l.spec ?? "—"}</td>
                   <td className="small">{l.material}</td>
                   <td className="num">{l.thickness ?? "-"}</td>
                   <td className="num">{fmt(l.qty, 1)}</td>
@@ -386,7 +387,7 @@ export default function BoqPage() {
             </tbody>
             <tfoot>
               <tr>
-                <td colSpan={7}>Total</td>
+                <td colSpan={8}>Total</td>
                 <td className="num">{fmtInt(boq.totals.weight)}</td>
                 <td className="num">{fmtInt(boq.totals.weldLength)}</td>
                 <td className="num">{fmtInt(boq.totals.manhours)}</td>

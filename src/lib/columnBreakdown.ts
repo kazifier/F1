@@ -17,11 +17,13 @@ export const COLUMN_COMPONENTS = [
   "Nozzle",
   "Manways",
   "External Support",
+  "External Cleats",
   "Internal Support",
   "Skirt",
   "Ladders",
   "Platforms",
   "Tray Assembly",
+  "Tray Support Rings",
   "Internal rungs",
   "Baffles",
   "Demisters",
@@ -88,9 +90,13 @@ const bucketOf = (it: BomItem): ColumnComponent | null => {
     case "boot":
       return "Boot Shell";
     case "internalAttach":
-      return desc.startsWith("tray") ? "Tray Assembly" : "Internal Support";
+      // tray support rings / beams get their own row so each ring is visible
+      // in the column BOQ instead of disappearing inside the tray assembly
+      return desc.startsWith("tray") ? "Tray Support Rings" : "Internal Support";
     case "externalCleat":
-      return /fireproof|refractory/i.test(desc) ? "Fireproofing" : "External Support";
+      // insulation / refractory / fireproofing cleats are their own row, not
+      // lumped into the external supports beside the skirt and saddles
+      return /fireproof|refractory/i.test(desc) ? "Fireproofing" : "External Cleats";
     default:
       return null;
   }
@@ -121,8 +127,10 @@ const partRowsOf = (eq: Equipment, component: ColumnComponent): PartRow[] => {
     case "External Support": {
       const sup = rows("support");
       const flanged = sup.filter((r) => yes(r, "su_saddle") || yes(r, "su_leg"));
-      return [...(flanged.length ? flanged : sup), ...rows("externalCleat")];
+      return flanged.length ? flanged : sup;
     }
+    case "External Cleats":
+      return rows("externalCleat");
     case "Ladders":
       return rows("ladder");
     case "Platforms":
@@ -130,10 +138,9 @@ const partRowsOf = (eq: Equipment, component: ColumnComponent): PartRow[] => {
     case "Internal rungs":
       return rows("rungs");
     case "Tray Assembly":
-      return [
-        ...rows("baffle").filter((r) => !r.bf_kind || r.bf_kind === "Tray"),
-        ...rows("internalAttach").filter((r) => String(r.ia_kind ?? "").startsWith("Tray")),
-      ];
+      return rows("baffle").filter((r) => !r.bf_kind || r.bf_kind === "Tray");
+    case "Tray Support Rings":
+      return rows("internalAttach").filter((r) => String(r.ia_kind ?? "").startsWith("Tray"));
     case "Baffles":
       return rows("baffle").filter((r) => r.bf_kind && r.bf_kind !== "Tray");
     case "Demisters":

@@ -521,9 +521,10 @@ export default function ProjectPage() {
           </div>
         </div>
         <div className="est-note">
-          Rows 1-14, 16, 17 and 22 are the take-off (shell, heads, nozzles, manways, supports, skirt,
-          ladders, platforms, trays, rungs, baffles, demisters, coalescers, vortex breaker, base ring,
-          boot, stiffener ring) and carry the allocated fabrication, welding, testing, PWHT, finish and
+          Rows 1-14, 16, 17 and 22, plus tray support rings, internal attachments and external cleats,
+          are the take-off (shell, heads, nozzles, manways, supports, skirt, ladders, platforms, trays,
+          rings, cleats, rungs, baffles, demisters, coalescers, vortex breaker, base ring, boot,
+          stiffener ring) and carry the allocated fabrication, welding, testing, PWHT, finish and
           mark-ups. The remaining rows — internal support, fireproofing, foundation template, insulation
           ring, lifting trunnion, tail lug, transportation saddle — are not pressure-part weights and stay
           open for the estimator (shown in italics, amounts in BHD).
