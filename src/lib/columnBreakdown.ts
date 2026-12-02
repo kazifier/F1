@@ -1,11 +1,14 @@
 // ---------------------------------------------------------------------------
-// Column estimate breakdown — the 24 rows of the legacy column BOQ sheet.
+// Column estimate breakdown — the rows of the legacy column BOQ sheet, plus the
+// two attachment groups of the part sheets: 1.15 Internal Attachments and
+// 1.16 External Cleats.
 //
-// Rows 1-14, 16, 17 and 22 are driven by the take-off (buildEquipmentBom).
-// The remaining rows (internal support, fireproofing, foundation template,
-// insulation ring, lifting trunnion, tail lug, transportation saddle) are not
-// part of the pressure-part take-off, so they stay open for the estimator to
-// fill in — exactly like the legacy sheet, where those cells were blank.
+// A row is driven by the take-off (buildEquipmentBom) when the part sheets have
+// rows behind it. The remaining rows (internal support, fireproofing, foundation
+// template, insulation ring, lifting trunnion, tail lug, transportation saddle)
+// are not part of the pressure-part take-off, so they stay open for the
+// estimator to fill in — exactly like the legacy sheet, where those cells were
+// blank. The row names match the part-sheet groups they come from.
 // ---------------------------------------------------------------------------
 
 import { rollupCost, type BomItem } from "./bom";
@@ -19,11 +22,11 @@ export const COLUMN_COMPONENTS = [
   "External Support",
   "External Cleats",
   "Internal Support",
+  "Internal Attachments",
   "Skirt",
   "Ladders",
   "Platforms",
   "Tray Assembly",
-  "Tray Support Rings",
   "Internal rungs",
   "Baffles",
   "Demisters",
@@ -89,14 +92,14 @@ const bucketOf = (it: BomItem): ColumnComponent | null => {
       return "Vortex Breaker";
     case "boot":
       return "Boot Shell";
+    // the two attachment groups stay apart from the structure rows beside them:
+    // 1.15 Internal Attachments no longer hides inside the tray assembly or the
+    // internal support row, and 1.16 External Cleats no longer hides inside the
+    // external support row beside the skirt and saddles
     case "internalAttach":
-      // tray support rings / beams get their own row so each ring is visible
-      // in the column BOQ instead of disappearing inside the tray assembly
-      return desc.startsWith("tray") ? "Tray Support Rings" : "Internal Support";
+      return "Internal Attachments";
     case "externalCleat":
-      // insulation / refractory / fireproofing cleats are their own row, not
-      // lumped into the external supports beside the skirt and saddles
-      return /fireproof|refractory/i.test(desc) ? "Fireproofing" : "External Cleats";
+      return "External Cleats";
     default:
       return null;
   }
@@ -131,6 +134,8 @@ const partRowsOf = (eq: Equipment, component: ColumnComponent): PartRow[] => {
     }
     case "External Cleats":
       return rows("externalCleat");
+    case "Internal Attachments":
+      return rows("internalAttach");
     case "Ladders":
       return rows("ladder");
     case "Platforms":
@@ -139,8 +144,6 @@ const partRowsOf = (eq: Equipment, component: ColumnComponent): PartRow[] => {
       return rows("rungs");
     case "Tray Assembly":
       return rows("baffle").filter((r) => !r.bf_kind || r.bf_kind === "Tray");
-    case "Tray Support Rings":
-      return rows("internalAttach").filter((r) => String(r.ia_kind ?? "").startsWith("Tray"));
     case "Baffles":
       return rows("baffle").filter((r) => r.bf_kind && r.bf_kind !== "Tray");
     case "Demisters":
@@ -152,13 +155,15 @@ const partRowsOf = (eq: Equipment, component: ColumnComponent): PartRow[] => {
     case "Boot Shell":
       return rows("boot");
     case "Internal Support":
-      return rows("internalAttach").filter((r) => !String(r.ia_kind ?? "").startsWith("Tray"));
+      // not a part-sheet group: internal supports enter the sheet as estimator
+      // input, while 1.15 rows are carried by the Internal Attachments row
+      return [];
     default:
       return [];
   }
 };
 
-/** Aggregate one equipment's BOM into the legacy 24-row column breakdown. */
+/** Aggregate one equipment's BOM into the legacy column breakdown rows. */
 export function columnBreakdown(eq: Equipment, items: BomItem[]): BreakdownRow[] {
   const acc = new Map<ColumnComponent, { qty: number; unit: string; amount: number; lines: number; weight: number }>();
   for (const it of items) {
