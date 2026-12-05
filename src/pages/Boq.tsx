@@ -13,6 +13,9 @@ import {
 } from "../lib/logistics";
 import { CURRENCIES, getCurrency } from "../lib/currency";
 import type { ItemCategory } from "../lib/bom";
+import { COLUMN_UNITS, VESSEL_UNITS } from "../data/units";
+import { unitToEquipment } from "../data/build";
+import { approvedGroup, type ApprovedGroup } from "../lib/approvedPricing";
 
 const CAT_ORDER: ItemCategory[] = ["Plate", "Pipe", "Flange", "Fitting", "Structure", "Consumable", "Service"];
 
@@ -30,6 +33,10 @@ export default function BoqPage() {
   } = useStore();
   const cur = getCurrency(project.currency);
   const [excluded, setExcluded] = useState<string[]>([]);
+  // approved pricing — reverse calculation from the signed-off lump sums
+  const [approvedCols, setApprovedCols] = useState(1804377);
+  const [approvedVessels, setApprovedVessels] = useState(1173843);
+  const [approvedMargin, setApprovedMargin] = useState(70);
 
   const included = equipment.filter((e) => !excluded.includes(e.id));
 
@@ -99,6 +106,24 @@ export default function BoqPage() {
   );
 
   const totalLanded = landing.reduce((a, x) => a + x.breakdown.total, 0);
+
+  // ---- approved pricing: lump sum → cost base → price per tag --------------------
+  const approved = useMemo(() => {
+    const takeoff = (units: typeof COLUMN_UNITS) =>
+      units.map((u) => {
+        const eq = unitToEquipment(u);
+        const roll = rollupCost(eq, buildEquipmentBom(eq, rates), rates);
+        return { tag: u.tag, name: u.name, cost: roll.direct + roll.overhead };
+      });
+    return {
+      columns: approvedGroup(takeoff(COLUMN_UNITS), approvedCols, approvedMargin),
+      vessels: approvedGroup(takeoff(VESSEL_UNITS), approvedVessels, approvedMargin),
+    };
+  }, [rates, approvedCols, approvedVessels, approvedMargin]);
+  const approvedPrice = approved.columns.approved + approved.vessels.approved;
+  const approvedCost = approved.columns.costBase + approved.vessels.costBase;
+  const approvedProfit = approved.columns.profit + approved.vessels.profit;
+  const approvedTakeoff = approved.columns.takeoff + approved.vessels.takeoff;
 
   return (
     <>
@@ -604,6 +629,90 @@ export default function BoqPage() {
 
       <div className="card">
         <div className="card-head">
+          <h3>Approved pricing — reverse calculation</h3>
+          <span className="hint">signed-off totals ÷ (1 + margin) = cost base, apportioned by take-off cost</span>
+        </div>
+        <div className="card-body">
+          <div className="grid g4">
+            <div className="field">
+              <label>All columns — approved price</label>
+              <input
+                type="number"
+                value={approvedCols}
+                onChange={(e) => setApprovedCols(Number(e.target.value))}
+              />
+            </div>
+            <div className="field">
+              <label>All vessels — approved price</label>
+              <input
+                type="number"
+                value={approvedVessels}
+                onChange={(e) => setApprovedVessels(Number(e.target.value))}
+              />
+            </div>
+            <div className="field">
+              <label>Profit margin %</label>
+              <input
+                type="number"
+                value={approvedMargin}
+                onChange={(e) => setApprovedMargin(Number(e.target.value))}
+              />
+            </div>
+            <div className="field">
+              <label>Approved total — columns + vessels</label>
+              <input readOnly value={money(approvedPrice)} />
+            </div>
+          </div>
+
+          <div className="grid g4" style={{ marginTop: 12 }}>
+            <Kpi k="Approved price" v={money(approvedPrice)} n="signed off, excl. VAT" />
+            <Kpi
+              k="Implied cost base"
+              v={money(approvedCost)}
+              n={`${money(approvedPrice)} ÷ ${(1 + approvedMargin / 100).toFixed(2)}`}
+            />
+            <Kpi
+              k="Profit margin"
+              v={money(approvedProfit)}
+              n={`${approvedMargin}% of the approved price`}
+            />
+            <Kpi
+              k="Take-off cost"
+              v={money(approvedTakeoff)}
+              n={`columns ×${approved.columns.uplift.toFixed(2)} · vessels ×${approved.vessels.uplift.toFixed(2)}`}
+            />
+          </div>
+
+          <h4 style={{ margin: "14px 0 6px", fontSize: 12 }}>
+            Columns — {approved.columns.lines.length} units, approved {money(approved.columns.approved)}
+          </h4>
+          <div className="scroll-x">
+            <ApprovedTable g={approved.columns} />
+          </div>
+
+          <h4 style={{ margin: "14px 0 6px", fontSize: 12 }}>
+            Vessels — {approved.vessels.lines.length} units, approved {money(approved.vessels.approved)}
+          </h4>
+          <div className="scroll-x">
+            <ApprovedTable g={approved.vessels} />
+          </div>
+
+          <div className="est-note">
+            Reverse calculation: the approved price is divided by 1 + margin to give the cost it is
+            built on, that cost base is apportioned across the tags in proportion to their take-off
+            cost (direct + overhead), and every tag is re-priced at the same {approvedMargin}% margin.
+            Prices are whole BHD and the remainder is spread on the largest shares, so each group adds
+            up to the signed-off figure exactly. The take-off itself (
+            {money(approvedTakeoff)}) sits below that implied cost base ({money(approvedCost)}) by the
+            uplift shown — the approved numbers carry material, fabrication and scope value that the
+            current rate book does not, so the build-up and the approved price only meet once those
+            rates are raised to the approved basis.
+          </div>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-head">
           <h3>Sourcing advice</h3>
           <span className="hint">same part, another supply country — landed cost compared</span>
         </div>
@@ -654,6 +763,64 @@ export default function BoqPage() {
         </div>
       </div>
     </>
+  );
+}
+
+function ApprovedTable({ g }: { g: ApprovedGroup }) {
+  const implied = g.lines.reduce((a, l) => a + l.impliedCost, 0);
+  const profit = g.lines.reduce((a, l) => a + l.profit, 0);
+  const price = g.lines.reduce((a, l) => a + l.price, 0);
+  return (
+    <table className="data">
+      <thead>
+        <tr>
+          <th>Tag</th>
+          <th>Description</th>
+          <th className="num">Take-off cost</th>
+          <th className="num">Implied cost</th>
+          <th className="num">Profit</th>
+          <th className="num">Approved price</th>
+          <th className="num">Share</th>
+        </tr>
+      </thead>
+      <tbody>
+        {g.lines.map((l) => (
+          <tr key={l.tag}>
+            <td className="mono">{l.tag}</td>
+            <td>{l.name}</td>
+            <td className="num">{money(l.cost)}</td>
+            <td className="num">{money(l.impliedCost)}</td>
+            <td className="num">{money(l.profit)}</td>
+            <td className="num">{money(l.price)}</td>
+            <td className="num">{(l.share * 100).toFixed(2)}%</td>
+          </tr>
+        ))}
+      </tbody>
+      <tfoot>
+        <tr>
+          <td colSpan={2}>
+            <b>
+              {g.lines.length} units · {(1 + g.marginPct / 100).toFixed(2)} × cost
+            </b>
+          </td>
+          <td className="num">
+            <b>{money(g.takeoff)}</b>
+          </td>
+          <td className="num">
+            <b>{money(implied)}</b>
+          </td>
+          <td className="num">
+            <b>{money(profit)}</b>
+          </td>
+          <td className="num">
+            <b>{money(price)}</b>
+          </td>
+          <td className="num">
+            <b>100%</b>
+          </td>
+        </tr>
+      </tfoot>
+    </table>
   );
 }
 
