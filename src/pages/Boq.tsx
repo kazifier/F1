@@ -128,10 +128,10 @@ export default function BoqPage() {
           const h2 = /hydrogen|h2s/i.test(u.special) || /hydrogen/i.test(u.service);
           reasons.push(
             `${ori.srnNozzles} SRN nozzle forging${ori.srnNozzles > 1 ? "s" : ""}` +
-              (h2 ? " for hydrogen service" : " (pressure-driven)"),
+              (h2 ? " for hydrogen service" : ""),
           );
         }
-        if (reasons.length === 0) reasons.push("horizontal — no orientation adder");
+        if (reasons.length === 0) reasons.push("no orientation adder");
         const remarks = `${ori.orientation} — ${reasons.join("; ")}`;
         return {
           tag: u.tag,
