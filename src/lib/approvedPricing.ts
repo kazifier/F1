@@ -4,8 +4,9 @@
 // The commercial department signs off one number per group (all columns, all
 // vessels) at a stated profit margin. This module turns that lump sum back into
 // a price per tag: the implied cost base is price / (1 + margin), and that cost
-// base is apportioned across the tags in proportion to their take-off cost
-// (direct + overhead, i.e. everything the profit is earned on). Prices are
+// base is apportioned across the tags in proportion to their cost basis —
+// take-off (direct + overhead) plus the orientation adders for transport
+// saddle, internals welding and SRN nozzles. Prices are
 // whole BHD and the last fils are spread by largest remainder so the group
 // always adds up to the approved number exactly.
 // ---------------------------------------------------------------------------
@@ -13,8 +14,18 @@
 export interface ApprovedUnit {
   tag: string;
   name: string;
-  /** take-off cost base for one unit: direct + overhead, BHD */
+  /** apportionment basis for one unit: take-off + orientation adders, BHD */
   cost: number;
+  /** pure take-off cost (direct + overhead) when `cost` also carries adders */
+  takeoff?: number;
+  /** orientation adders included in `cost` (saddle, internals weld, SRN) */
+  adders?: number;
+  /** fabricated mass of the unit, kg */
+  weightKg?: number;
+  orientation?: "Vertical" | "Horizontal";
+  saddles?: number;
+  internals?: number;
+  srnNozzles?: number;
 }
 
 export interface ApprovedLine extends ApprovedUnit {
@@ -26,13 +37,17 @@ export interface ApprovedLine extends ApprovedUnit {
   impliedCost: number;
   /** price − impliedCost */
   profit: number;
+  /** approved price per kg of fabricated mass, BHD/kg */
+  pricePerKg: number;
 }
 
 export interface ApprovedGroup {
   approved: number;
   marginPct: number;
-  /** Σ take-off cost base of the group */
+  /** Σ pure take-off cost (direct + overhead) of the group */
   takeoff: number;
+  /** Σ apportionment basis — take-off + orientation adders */
+  basis: number;
   /** approved / (1 + margin) */
   costBase: number;
   profit: number;
@@ -58,9 +73,10 @@ export function approvedGroup(
   approved: number,
   marginPct: number,
 ): ApprovedGroup {
-  const takeoff = units.reduce((a, u) => a + u.cost, 0);
+  const takeoff = units.reduce((a, u) => a + (u.takeoff ?? u.cost), 0);
+  const basis = units.reduce((a, u) => a + u.cost, 0);
   const costBase = impliedCost(approved, marginPct);
-  const weight = takeoff > 0 ? takeoff : 1;
+  const weight = basis > 0 ? basis : 1;
 
   const exact = units.map((u) => (approved * u.cost) / weight);
   const prices = exact.map((v) => Math.floor(v));
@@ -81,6 +97,7 @@ export function approvedGroup(
       price,
       impliedCost: cost,
       profit: price - cost,
+      pricePerKg: u.weightKg && u.weightKg > 0 ? price / u.weightKg : 0,
     };
   });
 
@@ -88,9 +105,10 @@ export function approvedGroup(
     approved,
     marginPct,
     takeoff,
+    basis,
     costBase,
     profit: approved - costBase,
-    uplift: takeoff > 0 ? costBase / takeoff : 0,
+    uplift: basis > 0 ? costBase / basis : 0,
     lines,
   };
 }

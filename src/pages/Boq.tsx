@@ -16,6 +16,7 @@ import type { ItemCategory } from "../lib/bom";
 import { COLUMN_UNITS, VESSEL_UNITS } from "../data/units";
 import { unitToEquipment } from "../data/build";
 import { approvedGroup, type ApprovedGroup } from "../lib/approvedPricing";
+import { orientationCost, ORIENTATION_RATES } from "../lib/orientationCost";
 
 const CAT_ORDER: ItemCategory[] = ["Plate", "Pipe", "Flange", "Fitting", "Structure", "Consumable", "Service"];
 
@@ -112,8 +113,22 @@ export default function BoqPage() {
     const takeoff = (units: typeof COLUMN_UNITS) =>
       units.map((u) => {
         const eq = unitToEquipment(u);
-        const roll = rollupCost(eq, buildEquipmentBom(eq, rates), rates);
-        return { tag: u.tag, name: u.name, cost: roll.direct + roll.overhead };
+        const items = buildEquipmentBom(eq, rates);
+        const roll = rollupCost(eq, items, rates);
+        const ori = orientationCost(eq, items, rates);
+        const takeoff = roll.direct + roll.overhead;
+        return {
+          tag: u.tag,
+          name: u.name,
+          cost: takeoff + ori.adders,
+          takeoff,
+          adders: ori.adders,
+          weightKg: ori.weightKg,
+          orientation: ori.orientation,
+          saddles: ori.saddles,
+          internals: ori.internals,
+          srnNozzles: ori.srnNozzles,
+        };
       });
     return {
       columns: approvedGroup(takeoff(COLUMN_UNITS), approvedCols, approvedMargin),
@@ -124,6 +139,31 @@ export default function BoqPage() {
   const approvedCost = approved.columns.costBase + approved.vessels.costBase;
   const approvedProfit = approved.columns.profit + approved.vessels.profit;
   const approvedTakeoff = approved.columns.takeoff + approved.vessels.takeoff;
+  const approvedAdders = approved.columns.lines.reduce((a, l) => a + (l.adders ?? 0), 0) +
+    approved.vessels.lines.reduce((a, l) => a + (l.adders ?? 0), 0);
+
+  // ---- orientation split: where the approved money sits -------------------
+  const orientationSplit = useMemo(() => {
+    const lines = [...approved.columns.lines, ...approved.vessels.lines];
+    return (["Vertical", "Horizontal"] as const).map((orientation) => {
+      const rows = lines.filter((l) => l.orientation === orientation);
+      const weightKg = rows.reduce((a, l) => a + (l.weightKg ?? 0), 0);
+      const takeoff = rows.reduce((a, l) => a + (l.takeoff ?? l.cost), 0);
+      const adders = rows.reduce((a, l) => a + (l.adders ?? 0), 0);
+      const price = rows.reduce((a, l) => a + l.price, 0);
+      return {
+        orientation,
+        units: rows.length,
+        weightKg,
+        takeoff,
+        adders,
+        price,
+        pricePerKg: weightKg > 0 ? price / weightKg : 0,
+        srnNozzles: rows.reduce((a, l) => a + (l.srnNozzles ?? 0), 0),
+        internals: rows.reduce((a, l) => a + (l.internals ?? 0), 0),
+      };
+    });
+  }, [approved]);
 
   return (
     <>
@@ -677,9 +717,9 @@ export default function BoqPage() {
               n={`${approvedMargin}% of the approved price`}
             />
             <Kpi
-              k="Take-off cost"
-              v={money(approvedTakeoff)}
-              n={`columns ×${approved.columns.uplift.toFixed(2)} · vessels ×${approved.vessels.uplift.toFixed(2)}`}
+              k="Cost basis — take-off + adders"
+              v={money(approvedTakeoff + approvedAdders)}
+              n={`${money(approvedTakeoff)} take-off + ${money(approvedAdders)} saddle / internals / SRN · ×${approved.columns.uplift.toFixed(2)} cols, ×${approved.vessels.uplift.toFixed(2)} vessels`}
             />
           </div>
 
@@ -697,16 +737,55 @@ export default function BoqPage() {
             <ApprovedTable g={approved.vessels} />
           </div>
 
+          <h4 style={{ margin: "14px 0 6px", fontSize: 12 }}>
+            Orientation split — the vertical premium in the approved distribution
+          </h4>
+          <div className="scroll-x">
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>Orientation</th>
+                  <th className="num">Units</th>
+                  <th className="num">Weight (kg)</th>
+                  <th className="num">Take-off cost</th>
+                  <th className="num">Orientation adders</th>
+                  <th className="num">Approved price</th>
+                  <th className="num">BHD/kg</th>
+                  <th className="num">SRN nozzles</th>
+                </tr>
+              </thead>
+              <tbody>
+                {orientationSplit.map((o) => (
+                  <tr key={o.orientation}>
+                    <td>{o.orientation}</td>
+                    <td className="num">{o.units}</td>
+                    <td className="num">{fmtInt(o.weightKg)}</td>
+                    <td className="num">{money(o.takeoff)}</td>
+                    <td className="num">{money(o.adders)}</td>
+                    <td className="num">{money(o.price)}</td>
+                    <td className="num">{fmt(o.pricePerKg, 2)}</td>
+                    <td className="num">{fmtInt(o.srnNozzles)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
           <div className="est-note">
             Reverse calculation: the approved price is divided by 1 + margin to give the cost it is
-            built on, that cost base is apportioned across the tags in proportion to their take-off
-            cost (direct + overhead), and every tag is re-priced at the same {approvedMargin}% margin.
-            Prices are whole BHD and the remainder is spread on the largest shares, so each group adds
-            up to the signed-off figure exactly. The take-off itself (
-            {money(approvedTakeoff)}) sits below that implied cost base ({money(approvedCost)}) by the
-            uplift shown — the approved numbers carry material, fabrication and scope value that the
-            current rate book does not, so the build-up and the approved price only meet once those
-            rates are raised to the approved basis.
+            built on, that cost base is apportioned across the tags in proportion to their cost basis
+            (take-off + orientation adders), and every tag is re-priced at the same {approvedMargin}%
+            margin. Prices are whole BHD and the remainder is spread on the largest shares, so each
+            group adds up to the signed-off figure exactly. The vertical premium is carried explicitly:
+            a transport saddle / cradle at {money(ORIENTATION_RATES.saddlePerKg)}/kg (minimum{" "}
+            {money(ORIENTATION_RATES.saddleMin)}), internals welded in place at{" "}
+            {ORIENTATION_RATES.internalMhr} Mhr per tray / bed at the shop rate, and{" "}
+            {money(ORIENTATION_RATES.srnPremium)} per SRN forging for hydrogen and high-pressure
+            connections — {money(approvedAdders)} across the scope. The rate book take-off (
+            {money(approvedTakeoff)}) plus those adders still sits below the implied cost base (
+            {money(approvedCost)}) by the uplift shown — the approved numbers carry material,
+            fabrication and scope value that the current rate book does not, so the build-up and the
+            approved price only meet once those rates are raised to the approved basis.
           </div>
         </div>
       </div>
@@ -767,6 +846,10 @@ export default function BoqPage() {
 }
 
 function ApprovedTable({ g }: { g: ApprovedGroup }) {
+  const takeoff = g.lines.reduce((a, l) => a + (l.takeoff ?? l.cost), 0);
+  const adders = g.lines.reduce((a, l) => a + (l.adders ?? 0), 0);
+  const basis = g.lines.reduce((a, l) => a + l.cost, 0);
+  const weight = g.lines.reduce((a, l) => a + (l.weightKg ?? 0), 0);
   const implied = g.lines.reduce((a, l) => a + l.impliedCost, 0);
   const profit = g.lines.reduce((a, l) => a + l.profit, 0);
   const price = g.lines.reduce((a, l) => a + l.price, 0);
@@ -776,10 +859,15 @@ function ApprovedTable({ g }: { g: ApprovedGroup }) {
         <tr>
           <th>Tag</th>
           <th>Description</th>
+          <th>Ori.</th>
+          <th className="num">Weight (kg)</th>
           <th className="num">Take-off cost</th>
+          <th className="num">Orientation adders</th>
+          <th className="num">Cost basis</th>
           <th className="num">Implied cost</th>
           <th className="num">Profit</th>
           <th className="num">Approved price</th>
+          <th className="num">BHD/kg</th>
           <th className="num">Share</th>
         </tr>
       </thead>
@@ -788,23 +876,39 @@ function ApprovedTable({ g }: { g: ApprovedGroup }) {
           <tr key={l.tag}>
             <td className="mono">{l.tag}</td>
             <td>{l.name}</td>
+            <td>{l.orientation === "Vertical" ? "V" : "H"}</td>
+            <td className="num">{fmtInt(l.weightKg ?? 0)}</td>
+            <td className="num">{money(l.takeoff ?? l.cost)}</td>
+            <td className="num" title={`${l.saddles ?? 0} transport saddle(s) · ${l.internals ?? 0} internals welded · ${l.srnNozzles ?? 0} SRN nozzle(s)`}>
+              {money(l.adders ?? 0)}
+            </td>
             <td className="num">{money(l.cost)}</td>
             <td className="num">{money(l.impliedCost)}</td>
             <td className="num">{money(l.profit)}</td>
             <td className="num">{money(l.price)}</td>
+            <td className="num">{fmt(l.pricePerKg, 2)}</td>
             <td className="num">{(l.share * 100).toFixed(2)}%</td>
           </tr>
         ))}
       </tbody>
       <tfoot>
         <tr>
-          <td colSpan={2}>
+          <td colSpan={3}>
             <b>
               {g.lines.length} units · {(1 + g.marginPct / 100).toFixed(2)} × cost
             </b>
           </td>
           <td className="num">
-            <b>{money(g.takeoff)}</b>
+            <b>{fmtInt(weight)}</b>
+          </td>
+          <td className="num">
+            <b>{money(takeoff)}</b>
+          </td>
+          <td className="num">
+            <b>{money(adders)}</b>
+          </td>
+          <td className="num">
+            <b>{money(basis)}</b>
           </td>
           <td className="num">
             <b>{money(implied)}</b>
@@ -814,6 +918,9 @@ function ApprovedTable({ g }: { g: ApprovedGroup }) {
           </td>
           <td className="num">
             <b>{money(price)}</b>
+          </td>
+          <td className="num">
+            <b>{fmt(weight > 0 ? price / weight : 0, 2)}</b>
           </td>
           <td className="num">
             <b>100%</b>
