@@ -26,6 +26,8 @@ export interface ApprovedUnit {
   saddles?: number;
   internals?: number;
   srnNozzles?: number;
+  /** why the orientation adders were added, in words */
+  remarks?: string;
 }
 
 export interface ApprovedLine extends ApprovedUnit {

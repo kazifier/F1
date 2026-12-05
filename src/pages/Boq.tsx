@@ -117,6 +117,22 @@ export default function BoqPage() {
         const roll = rollupCost(eq, items, rates);
         const ori = orientationCost(eq, items, rates);
         const takeoff = roll.direct + roll.overhead;
+        // why this tag carries the adders it does — shown as its remarks cell
+        const reasons: string[] = [];
+        if (ori.saddles) reasons.push("transport saddle for vertical shipment");
+        if (ori.internals)
+          reasons.push(
+            `${ori.internals} internals (trays / beds) welded in place`,
+          );
+        if (ori.srnNozzles) {
+          const h2 = /hydrogen|h2s/i.test(u.special) || /hydrogen/i.test(u.service);
+          reasons.push(
+            `${ori.srnNozzles} SRN nozzle forging${ori.srnNozzles > 1 ? "s" : ""}` +
+              (h2 ? " for hydrogen service" : " (pressure-driven)"),
+          );
+        }
+        if (reasons.length === 0) reasons.push("horizontal — no orientation adder");
+        const remarks = `${ori.orientation} — ${reasons.join("; ")}`;
         return {
           tag: u.tag,
           name: u.name,
@@ -128,6 +144,7 @@ export default function BoqPage() {
           saddles: ori.saddles,
           internals: ori.internals,
           srnNozzles: ori.srnNozzles,
+          remarks,
         };
       });
     return {
@@ -859,6 +876,7 @@ function ApprovedTable({ g }: { g: ApprovedGroup }) {
         <tr>
           <th>Tag</th>
           <th>Description</th>
+          <th>Remarks</th>
           <th>Ori.</th>
           <th className="num">Weight (kg)</th>
           <th className="num">Take-off cost</th>
@@ -876,6 +894,7 @@ function ApprovedTable({ g }: { g: ApprovedGroup }) {
           <tr key={l.tag}>
             <td className="mono">{l.tag}</td>
             <td>{l.name}</td>
+            <td className="small">{l.remarks}</td>
             <td>{l.orientation === "Vertical" ? "V" : "H"}</td>
             <td className="num">{fmtInt(l.weightKg ?? 0)}</td>
             <td className="num">{money(l.takeoff ?? l.cost)}</td>
@@ -893,7 +912,7 @@ function ApprovedTable({ g }: { g: ApprovedGroup }) {
       </tbody>
       <tfoot>
         <tr>
-          <td colSpan={3}>
+          <td colSpan={4}>
             <b>
               {g.lines.length} units · {(1 + g.marginPct / 100).toFixed(2)} × cost
             </b>
